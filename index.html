@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Shadow Grid | Scrims</title><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="logo">♛<strong>SHADOW</strong><em>GRID</em><small>SCRIMS</small></div>
+    <nav>
+      <button class="nav active" data-view="home">⌂ <span>Home</span></button>
+      <button class="nav" data-view="team">♟ <span>My Team / Register</span></button>
+      <button class="nav" data-view="slots">☷ <span>Slot List</span></button>
+      <button class="nav" data-view="rooms">🔒 <span>Room Details</span></button>
+      <button class="nav" data-view="notices">◉ <span>Notices</span></button>
+      <button class="nav" data-view="admin">⚙ <span>Admin Login</span></button>
+    </nav>
+    <div class="side-foot">PLAY · COMPETE · WIN</div>
+  </aside>
+  <main>
+    <header class="hero">
+      <div><small>REGISTER · PLAY · WIN</small><h1>SHADOW <span>GRID</span></h1><p>Compete with your squad</p></div>
+      <div class="hero-art">♛</div>
+    </header>
+    <section id="view-home" class="view">
+      <div id="scrimCards" class="scrim-cards"></div>
+      <div class="columns">
+        <section class="panel"><div class="panel-head"><h2>Slot List</h2><span id="slotCount"></span></div>
+          <div class="tabs" id="slotTabs"></div><div class="table-wrap"><table><thead><tr><th>#</th><th>Team</th><th>Leader UID</th><th>Status</th></tr></thead><tbody id="slotRows"></tbody></table></div>
+        </section>
+        <section class="stack">
+          <section class="panel success"><h2>Registration Status</h2><p id="registrationStatus">Register your team to see status here.</p></section>
+          <section class="panel"><h2>Quick Registration</h2><p class="muted">Submit your team and payment screenshot for admin verification.</p><button class="primary" data-goto="team">Book a Slot</button></section>
+        </section>
+      </div>
+      <div class="bottom-grid">
+        <section class="panel"><h2>Room ID & Password</h2><div id="roomCards"></div></section>
+        <section class="panel"><h2>Notices</h2><p id="noticeText"></p><p id="whatsappText" class="muted"></p></section>
+        <section class="panel"><h2>Map Rotation</h2><div id="mapRotation"></div></section>
+      </div>
+    </section>
+    <section id="view-team" class="view hidden">
+      <section class="panel form-panel"><h2>Register Your Team</h2>
+        <form id="registerForm">
+          <label>Leader UID<input name="leaderUid" required maxlength="40" placeholder="Enter game leader UID"></label>
+          <label>Team Name<input name="teamName" required maxlength="50" placeholder="Enter team name"></label>
+          <label>Select Scrim<select name="scrimKey" id="registerScrim" required></select></label>
+          <label>Payment Screenshot (JPG / PNG / WEBP, max 3 MB)<input name="payment" type="file" accept="image/png,image/jpeg,image/webp"></label>
+          <button class="primary">Submit Registration</button>
+        </form><p id="registerMessage" class="muted"></p>
+      </section>
+    </section>
+    <section id="view-slots" class="view hidden"><section class="panel"><h2>All Scrim Slots</h2><div id="allSlots"></div></section></section>
+    <section id="view-rooms" class="view hidden"><section class="panel"><h2>Room Details</h2><p class="muted">Room ID and password appear only during the admin-set availability window.</p><div id="allRooms"></div></section></section>
+    <section id="view-notices" class="view hidden"><section class="panel"><h2>Notices & Contact</h2><p id="noticePage"></p><p id="contactPage"></p></section></section>
+    <section id="view-admin" class="view hidden">
+      <section class="panel form-panel" id="adminLoginPanel"><h2>Admin Login</h2><form id="loginForm"><label>Email<input name="email" type="email" required></label><label>Password<input name="password" type="password" required></label><button class="primary">Login</button></form><p class="muted">Only the website administrator can access management tools.</p></section>
+      <div id="adminPanel" class="hidden">
+        <div class="panel-head"><h2>Admin Control Panel</h2><button id="logoutBtn" class="secondary">Logout</button></div>
+        <div id="adminStats" class="stats"></div>
+        <section class="panel"><h2>Manage Teams & Payments</h2><div id="adminTeams" class="table-wrap"></div></section>
+        <section class="panel"><h2>Manage Scrims & Slots</h2><div id="adminScrims"></div></section>
+        <section class="panel"><h2>Room ID & Password (Admin Only)</h2><div id="adminRooms"></div></section>
+        <section class="panel"><h2>Map Rotation & Notices</h2><form id="settingsForm"><label>Maps (comma separated)<input name="maps" placeholder="Erangel, Miramar, Sanhok, Vikendi"></label><label>Current map number (starting from 0)<input name="currentMapIndex" type="number" min="0" value="0"></label><label>Map duration in minutes<input name="mapDurationMinutes" type="number" min="1" value="60"></label><label>Notice<textarea name="notice" rows="3"></textarea></label><label>WhatsApp number<input name="whatsapp"></label><button class="primary">Save Settings</button></form></section>
+      </div>
+    </section>
+    <footer>SHADOW GRID · Official Scrim Registration Portal</footer>
+  </main>
+</div>
+<script src="/app.js"></script>
+</body></html>
