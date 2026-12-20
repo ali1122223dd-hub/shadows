@@ -35,7 +35,7 @@ const scrimSchema = new mongoose.Schema({
   key: { type: String, unique: true },
   title: String,
   entryFee: { type: Number, default: 0 },
-  totalSlots: { type: Number, default: 17 },
+  totalSlots: { type: Number, default: 60 },
   active: { type: Boolean, default: true }
 }, { timestamps: true });
 
@@ -86,13 +86,28 @@ function adminOnly(req, res, next) {
 }
 
 async function seedData() {
-  const defaults = [
-    ["8pm", "8 PM Scrims"], ["10pm", "10 PM Scrims"],
-    ["3pm", "3 PM Scrims"], ["12am", "12 AM Scrims"]
+  // Keep existing bookings by migrating each legacy time slot into Room 1.
+  const times = [
+    ["8pm", "8 PM"], ["12pm", "12 PM"],
+    ["3pm", "3 PM"], ["10pm", "10 PM"]
   ];
-  for (const [key, title] of defaults) {
-    await Scrim.updateOne({ key }, { $setOnInsert: { key, title, entryFee: 500, totalSlots: 17 } }, { upsert: true });
-    await Room.updateOne({ scrimKey: key }, { $setOnInsert: { scrimKey: key } }, { upsert: true });
+  for (const [timeKey, timeLabel] of times) {
+    const legacyKey = timeKey === "12pm" ? "12am" : timeKey;
+    const room1Key = `${timeKey}-r1`;
+    const room2Key = `${timeKey}-r2`;
+    const legacy = await Scrim.findOne({ key: legacyKey });
+    if (legacy && !(await Scrim.exists({ key: room1Key }))) {
+      legacy.key = room1Key;
+      legacy.title = `${timeLabel} · Room 1`;
+      legacy.totalSlots = 60;
+      await legacy.save();
+      await Team.updateMany({ scrimKey: legacyKey }, { $set: { scrimKey: room1Key } });
+      await Room.updateMany({ scrimKey: legacyKey }, { $set: { scrimKey: room1Key } });
+    }
+    await Scrim.updateOne({ key: room1Key }, { $setOnInsert: { key: room1Key, title: `${timeLabel} · Room 1`, entryFee: 500, totalSlots: 60 } }, { upsert: true });
+    await Scrim.updateOne({ key: room2Key }, { $setOnInsert: { key: room2Key, title: `${timeLabel} · Room 2`, entryFee: 500, totalSlots: 60 } }, { upsert: true });
+    await Room.updateOne({ scrimKey: room1Key }, { $setOnInsert: { scrimKey: room1Key } }, { upsert: true });
+    await Room.updateOne({ scrimKey: room2Key }, { $setOnInsert: { scrimKey: room2Key } }, { upsert: true });
   }
   await Settings.updateOne({}, { $setOnInsert: {} }, { upsert: true });
   if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
@@ -160,11 +175,9 @@ app.post("/api/my-rooms", async (req, res) => {
   const bookings = await Team.find({ accessCode: { $in: codes } }).select("teamName scrimKey status").lean();
   const approvedKeys = [...new Set(bookings.filter(b => b.status === "Confirmed").map(b => b.scrimKey))];
   const roomDocs = await Room.find({ scrimKey: { $in: approvedKeys } }).lean();
-  const now = Date.now();
-  const rooms = roomDocs.filter(r => r.roomId && r.password && r.visibleFrom && r.expiresAt &&
-    now >= +new Date(r.visibleFrom) && now < +new Date(r.expiresAt)).map(r => ({
-      scrimKey: r.scrimKey, roomId: r.roomId, password: r.password, expiresAt: r.expiresAt
-    }));
+  const rooms = roomDocs.filter(r => r.roomId && r.password).map(r => ({
+    scrimKey: r.scrimKey, roomId: r.roomId, password: r.password
+  }));
   res.json({ bookings, rooms });
 });
 
@@ -183,45 +196,29 @@ app.get("/api/admin/overview", adminOnly, async (_req, res) => {
 });
 
 app.patch("/api/admin/teams/:id", adminOnly, async (req, res) => {
-  try {
-    const { status } = req.body || {};
-    if (!["Pending", "Confirmed", "Rejected"].includes(status)) {
-      return res.status(400).json({ error: "Invalid status." });
-    }
-
-    const team = await Team.findById(req.params.id);
-    if (!team) return res.status(404).json({ error: "Team not found." });
-
-    // Re-approving a rejected or pending team checks available capacity.
-    // Rejecting is always allowed, including after a previous confirmation.
-    if (status === "Confirmed" && team.status !== "Confirmed") {
-      const scrim = await Scrim.findOne({ key: team.scrimKey });
-      if (!scrim) return res.status(404).json({ error: "Scrim not found." });
-
-      const count = await Team.countDocuments({
-        scrimKey: team.scrimKey,
-        status: "Confirmed",
-        _id: { $ne: team._id }
-      });
-      if (count >= scrim.totalSlots) {
-        return res.status(409).json({ error: "No remaining slots in this scrim." });
-      }
-    }
-
-    team.status = status;
-    await team.save();
-    return res.json({ message: `Team marked ${status}.`, teamId: String(team._id), status: team.status });
-  } catch (error) {
-    console.error("Admin team status update failed:", error);
-    return res.status(500).json({ error: "Could not update team status. Check server logs." });
+  const { status } = req.body || {};
+  if (!["Pending", "Confirmed", "Rejected"].includes(status)) return res.status(400).json({ error: "Invalid status." });
+  const team = await Team.findById(req.params.id);
+  if (!team) return res.status(404).json({ error: "Team not found." });
+  if (status === "Rejected") {
+    await Team.deleteOne({ _id: team._id });
+    return res.json({ message: "Booking rejected and removed." });
   }
+  if (status === "Confirmed" && team.status !== "Confirmed") {
+    const scrim = await Scrim.findOne({ key: team.scrimKey });
+    const count = await Team.countDocuments({ scrimKey: team.scrimKey, status: "Confirmed" });
+    if (count >= scrim.totalSlots) return res.status(409).json({ error: "No remaining slots." });
+  }
+  team.status = status;
+  await team.save();
+  res.json({ message: `Team marked ${status}.` });
 });
 
 app.patch("/api/admin/scrims/:key", adminOnly, async (req, res) => {
   const { entryFee, totalSlots, active } = req.body || {};
   const update = {};
   if (Number.isFinite(Number(entryFee)) && Number(entryFee) >= 0) update.entryFee = Number(entryFee);
-  if (Number.isFinite(Number(totalSlots)) && Number(totalSlots) >= 1 && Number(totalSlots) <= 100) update.totalSlots = Number(totalSlots);
+  if (Number.isFinite(Number(totalSlots)) && Number(totalSlots) >= 1 && Number(totalSlots) <= 60) update.totalSlots = Number(totalSlots);
   if (typeof active === "boolean") update.active = active;
   const scrim = await Scrim.findOneAndUpdate({ key: req.params.key }, update, { new: true });
   if (!scrim) return res.status(404).json({ error: "Scrim not found." });
@@ -229,14 +226,14 @@ app.patch("/api/admin/scrims/:key", adminOnly, async (req, res) => {
 });
 
 app.patch("/api/admin/rooms/:key", adminOnly, async (req, res) => {
-  const { roomId, password, durationMinutes = 5, visibleFrom } = req.body || {};
-  const start = visibleFrom ? new Date(visibleFrom) : new Date();
-  const duration = Math.max(1, Math.min(Number(durationMinutes) || 5, 60));
+  const { roomId, password } = req.body || {};
   const room = await Room.findOneAndUpdate({ scrimKey: req.params.key }, {
-    roomId: String(roomId || "").trim(), password: String(password || "").trim(),
-    visibleFrom: start, expiresAt: new Date(+start + duration * 60000)
+    roomId: String(roomId || "").trim(),
+    password: String(password || "").trim(),
+    visibleFrom: new Date(),
+    expiresAt: null
   }, { new: true, upsert: true });
-  res.json({ message: "Room details saved.", room });
+  res.json({ message: "Room details saved for this scrim.", room });
 });
 
 app.patch("/api/admin/settings", adminOnly, async (req, res) => {
@@ -269,4 +266,3 @@ async function start() {
   app.listen(PORT, () => console.log(`Shadow Grid running at http://localhost:${PORT}`));
 }
 start().catch(err => { console.error(err); process.exit(1); });
-
