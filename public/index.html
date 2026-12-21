@@ -1,221 +1,304 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SHADOW GRID</title>
-<link rel="stylesheet" href="/style.css" />
-<style>
-  /* Screenshot Mobile Fix + Room Card */
-  .room-detail-card { background:#100a0b; border:2px solid #00b52e; border-radius:14px; padding:16px; margin:12px 0; }
-  .room-detail-card h3 { margin:0 0 10px; color:#ff5058; }
-  .room-detail-card p { margin:8px 0; font-size:16px; }
-  .room-detail-card .big { font-size:18px; font-weight:800; color:#fff; }
-  .shot-img { width:100%; max-width:380px; border-radius:10px; border:1px solid #542025; cursor:zoom-in; display:block; margin-top:8px; }
-  .shot-modal { display:none; position:fixed; inset:0; background:#000e; z-index:99; align-items:center; justify-content:center; padding:10px; }
-  .shot-modal.open { display:flex; }
-  .shot-modal img { max-width:100%; max-height:90vh; border-radius:10px; }
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BATTLE GRID ESPORTS | Scrims</title>
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 
 <header class="site-header">
-  <button class="menu-toggle" onclick="toggleSidebar()">☰</button>
-  <a class="header-brand" href="#">SHADOW <b>GRID</b></a>
+  <button class="menu-toggle" id="menuToggle">☰</button>
+
+  <a class="header-brand" href="#" data-goto="home">
+    BATTLE GRID <b>ESPORTS</b>
+  </a>
+
   <div class="header-actions">
-    <button class="header-icon" onclick="showView('home')">🏠</button>
-    <button class="header-icon" onclick="showView('myrooms')">👤</button>
+    <button class="header-icon" data-goto="slots">▦</button>
+    <button class="header-icon" data-goto="rooms">♟</button>
   </div>
 </header>
 
-<div class="drawer-backdrop" id="backdrop" onclick="toggleSidebar()"></div>
-<aside class="sidebar" id="sidebar">
-  <div class="drawer-top"><b>SHADOW GRID</b><button onclick="toggleSidebar()">×</button></div>
+<div class="drawer-backdrop" id="drawerBackdrop"></div>
+
+<aside class="sidebar" id="siteDrawer">
+  <div class="drawer-top">
+    <strong>MENU</strong>
+    <button id="menuClose">×</button>
+  </div>
+
   <nav>
-    <button class="nav" onclick="showView('home')">🏠 <span>Home</span></button>
-    <button class="nav" onclick="showView('myrooms')">👤 <span>My Rooms - Team Name se Dekho</span></button>
-    <button class="nav" onclick="showView('admin')">🔐 <span>Admin</span></button>
+    <button class="nav active" data-view="home">⌂ <span>Home</span></button>
+    <button class="nav" data-view="team">♟ <span>My Team / Register</span></button>
+    <button class="nav" data-view="slots">▦ <span>Slot List</span></button>
+    <button class="nav" data-view="rooms">🔒 <span>Room Details</span></button>
+    <button class="nav" data-view="notices">◉ <span>Notices</span></button>
+    <button class="nav" data-view="admin">⚙ <span>Admin Login</span></button>
   </nav>
-  <div class="drawer-brand">SHADOW GRID<small><br>BGMI Scrims</small></div>
+
+  <div class="drawer-brand">
+    BATTLE GRID ESPORTS
+    <br><small>REGISTER · PLAY · WIN</small>
+  </div>
 </aside>
 
-<!-- HOME -->
-<div id="view-home" class="view">
-  <div class="hero">
+<main>
+
+  <!-- HERO BANNER -->
+
+  <section class="hero">
     <div class="hero-content">
-      <div class="hero-logo-area"><img class="hero-logo" src="/logo.png" alt="logo" onerror="this.style.display='none'"></div>
-      <div class="hero-text"><h1>SHADOW <span>GRID</span></h1><p>Daily BGMI Scrims • 3 PM • 8 PM • 10 PM • 12 AM</p></div>
-      <div class="hero-soldier"></div>
-    </div>
-  </div>
 
-  <h2 style="margin:18px 0 12px;">Today's Scrims</h2>
-  <div class="scrim-cards" id="scrimCards"><p>Loading...</p></div>
-
-  <div class="home-bottom">
-    <div class="panel">
-      <div class="panel-head"><h2>Slot List</h2><span id="slotCount"></span></div>
-      <div class="tabs" id="tabs"></div>
-      <div class="table-wrap"><table><thead><tr><th>Team</th><th>Room</th><th>Status</th></tr></thead><tbody id="slotTable"></tbody></table></div>
-    </div>
-
-    <div class="panel registration-panel">
-      <h2><span class="check-icon">✓</span> Apna Room Dekho</h2>
-      <p>Confirm hone ke baad yahan apna Team Name likho, tumhara Room ID + Password aa jayega.</p>
-      <label>Team Name
-        <input id="teamNameInput" placeholder="Jaise: Ali mmm" />
-      </label>
-      <button class="primary" style="width:100%" onclick="showMyRoom()">Apna Room Dekho</button>
-      <div id="myRoomHome"></div>
-    </div>
-  </div>
-
-  <!-- BOOKING FORM -->
-  <div class="panel form-panel" style="margin-top:18px;">
-    <h2>Book Slot</h2>
-    <label>Team Name <input id="bookTeam" placeholder="Ali mmm" /></label>
-    <label>Scrim
-      <select id="bookTime">
-        <option>3 PM</option><option>8 PM</option><option>10 PM</option><option>12 AM</option>
-      </select>
-    </label>
-    <label>Room
-      <select id="bookRoom"><option>Room 1</option><option>Room 2</option></select>
-    </label>
-    <label>Payment Screenshot <input type="file" id="bookShot" accept="image/*" /></label>
-    <button class="primary" style="width:100%" onclick="bookSlot()">Book Slot</button>
-    <p id="bookMsg"></p>
-  </div>
-</div>
-
-<!-- MY ROOMS -->
-<div id="view-myrooms" class="view hidden">
-  <div class="panel form-panel">
-    <h2>My Rooms</h2>
-    <p style="color:#c5baba;">Apna Team Name likho, tumhare Room ki details aa jayengi.</p>
-    <label>Team Name <input id="teamNameInput2" placeholder="Ali mmm" /></label>
-    <button class="primary" style="width:100%" onclick="showMyRoom2()">View Rooms</button>
-    <div id="myRoomList"></div>
-  </div>
-</div>
-
-<!-- ADMIN -->
-<div id="view-admin" class="view hidden">
-  <div class="panel form-panel">
-    <h2>Admin Login</h2>
-    <label>Email <input id="adminEmail" /></label>
-    <label>Password <input type="password" id="adminPass" /></label>
-    <button class="primary" style="width:100%" onclick="adminLogin()">Login</button>
-    <div id="adminArea" class="hidden">
-      <div class="stats" id="adminStats"></div>
-      <h3>Teams</h3><div id="adminBookings"></div>
-      <h3>Room ID / Password Set Karo</h3>
-      <div class="admin-row">
-        <label>Time <select id="admTime"><option>3 PM</option><option>8 PM</option><option>10 PM</option><option>12 AM</option></select></label>
-        <label>Room <select id="admRoom"><option>Room 1</option><option>Room 2</option></select></label>
+      <div class="hero-logo-area">
+        <img src="/battle-grid-logo.png"
+             class="hero-logo"
+             alt="Battle Grid Logo">
       </div>
-      <label>Room ID <input id="admRoomId" placeholder="Room ID" /></label>
-      <label>Password <input id="admRoomPass" placeholder="Password" /></label>
-      <button class="primary" onclick="saveRoom()">Publish Room</button>
+
+      <div class="hero-text">
+        <h1>BATTLE GRID<br>
+          <span>ESPORTS</span>
+        </h1>
+        <p>Compete with your squad</p>
+      </div>
+
+      <div class="hero-soldier"></div>
+
     </div>
-  </div>
-</div>
+  </section>
 
-<div class="shot-modal" id="shotModal" onclick="this.classList.remove('open')"><img id="shotBig" /></div>
-<footer><span></span> SHADOW GRID • BGMI SCRIMS <span></span></footer>
+  <!-- HOME -->
 
-<script>
-let scrims = [];
-let allBookings = [];
-let token = localStorage.getItem("adminToken") || "";
+  <section id="view-home" class="view">
 
-function toggleSidebar(){ document.getElementById("sidebar").classList.toggle("open"); document.getElementById("backdrop").classList.toggle("show"); }
-function showView(v){
-  ["home","myrooms","admin"].forEach(x=>document.getElementById("view-"+x).classList.toggle("hidden", x!==v));
-  document.getElementById("sidebar").classList.remove("open"); document.getElementById("backdrop").classList.remove("show");
-  if(v==="admin" && token) loadAdmin();
-  window.scrollTo(0,0);
-}
-function openShot(src){ document.getElementById("shotBig").src=src; document.getElementById("shotModal").classList.add("open"); }
+    <!-- EIGHT ROOM CARDS -->
 
-async function loadScrims(){
-  const r = await fetch("/api/scrims"); scrims = await r.json();
-  const box = document.getElementById("scrimCards"); box.innerHTML="";
-  scrims.forEach(s=>{
-    const d=document.createElement("div"); d.className="scrim-card";
-    d.innerHTML=`<h3>${s.time} • ${s.room}</h3><p>Entry Fee: ${s.entryFee}</p><p>Confirmed: ${s.confirmed} | Pending: ${s.pending}</p><p>Total Slots: ${s.totalSlots}</p><p>Map: ${s.map||"Erangel"}</p><button class="primary" onclick="showView('home');document.getElementById('bookTime').value='${s.time}';document.getElementById('bookRoom').value='${s.room}';window.scrollTo(0,document.body.scrollHeight)">Book Slot</button>`;
-    box.appendChild(d);
-  });
-  // Tabs
-  const tabs=document.getElementById("tabs"); tabs.innerHTML="";
-  ["3 PM","8 PM","10 PM","12 AM"].forEach((t,i)=>{
-    const b=document.createElement("button"); b.innerText=t; if(i===0) b.classList.add("active");
-    b.onclick=()=>{ document.querySelectorAll(".tabs button").forEach(x=>x.classList.remove("active")); b.classList.add("active"); renderTable(t); };
-    tabs.appendChild(b);
-  });
-  // Slot table ke liye bookings
-  const rb = await fetch("/api/admin/bookings",{headers:token?{Authorization:"Bearer "+token}:{}}).catch(()=>null);
-  renderTable("3 PM");
-}
-async function renderTable(time){
-  // Public ke liye hum scrims se count dikhate hain, detail admin se aati hai
-  const t=document.getElementById("slotTable");
-  const list = scrims.filter(s=>s.time===time);
-  t.innerHTML = list.map(s=>`<tr><td>${s.time}</td><td>${s.room}</td><td><span class="status Confirmed">${s.confirmed} Confirmed</span> <span class="status Pending">${s.pending} Pending</span></td></tr>`).join("") || "<tr><td colspan=3>No data</td></tr>";
-  document.getElementById("slotCount").innerText = time+" Slots";
-}
+    <div id="scrimCards" class="scrim-cards"></div>
 
-// ⭐ TEAM NAME SE ROOM - Team Name + ID + Password ek sath
-async function fetchMyRoom(teamName, targetId){
-  const box=document.getElementById(targetId); box.innerHTML="<p>Loading...</p>";
-  const r=await fetch(`/api/my-room?teamName=${encodeURIComponent(teamName)}`);
-  const data=await r.json();
-  if(!data.rooms || !data.rooms.length){ box.innerHTML="<p>Is naam se koi booking nahi mili.</p>"; return; }
-  box.innerHTML = data.rooms.map(rm=>{
-    if(rm.status!=="Confirmed"){
-      return `<div class="room-detail-card"><h3>${rm.time} • ${rm.room}</h3><p><b>Team Name:</b> ${rm.teamName} ⏳</p><p><b>Status:</b> Pending - Admin ke Confirm ka wait karo</p><p><b>Room ID:</b> ---</p><p><b>Password:</b> ---</p></div>`;
-    }
-    return `<div class="room-detail-card"><h3>${rm.time} • ${rm.room}</h3><p><b>Team Name:</b> <span class="big">${rm.teamName}</span> ✅</p><p><b>Room ID:</b> <span class="big">${rm.roomId || "Abhi set nahi hua"}</span></p><p><b>Password:</b> <span class="big">${rm.password || "Abhi set nahi hua"}</span></p><p><b>Map:</b> ${rm.map||""}</p></div>`;
-  }).join("");
-}
-function showMyRoom(){ const v=document.getElementById("teamNameInput").value.trim(); if(!v) return alert("Team Name likho"); fetchMyRoom(v,"myRoomHome"); }
-function showMyRoom2(){ const v=document.getElementById("teamNameInput2").value.trim(); if(!v) return alert("Team Name likho"); fetchMyRoom(v,"myRoomList"); }
+    <!-- SLOT LIST AND REGISTRATION STATUS -->
 
-async function bookSlot(){
-  const fd=new FormData();
-  fd.append("teamName", document.getElementById("bookTeam").value);
-  fd.append("time", document.getElementById("bookTime").value);
-  fd.append("room", document.getElementById("bookRoom").value);
-  const f=document.getElementById("bookShot").files[0]; if(f) fd.append("screenshot", f);
-  const r=await fetch("/api/book",{method:"POST",body:fd}); const d=await r.json();
-  document.getElementById("bookMsg").innerText = d.message || d.error || "Done";
-  if(d.success){ document.getElementById("teamNameInput").value=document.getElementById("bookTeam").value; }
-  loadScrims();
-}
+    <div class="home-bottom">
 
-async function adminLogin(){
-  const r=await fetch("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:document.getElementById("adminEmail").value,password:document.getElementById("adminPass").value})});
-  const d=await r.json(); if(!d.token) return alert(d.error||"Login fail");
-  token=d.token; localStorage.setItem("adminToken",token); loadAdmin();
-}
-async function loadAdmin(){
-  document.getElementById("adminArea").classList.remove("hidden");
-  const r=await fetch("/api/admin/bookings",{headers:{Authorization:"Bearer "+token}}); const list=await r.json();
-  document.getElementById("adminStats").innerHTML=`<div class="stat">Total<small></small><b>${list.length}</b></div><div class="stat">Confirmed<b>${list.filter(x=>x.status==="Confirmed").length}</b></div><div class="stat">Pending<b>${list.filter(x=>x.status==="Pending").length}</b></div>`;
-  document.getElementById("adminBookings").innerHTML=list.map(b=>`
-    <div class="room-row"><strong>${b.teamName}</strong> - ${b.time} • ${b.room} - <span class="status ${b.status}">${b.status}</span><br>
-    ${b.paymentScreenshot?`<img class="shot-img" src="${b.paymentScreenshot}" onclick="openShot('${b.paymentScreenshot}')" alt="screenshot" /><small>Click karke bara dekho (Mobile pe bhi chalega)</small>`:"<small>No screenshot</small>"}<br>
-    <button class="secondary" onclick="confirmBooking('${b._id}')">Confirm</button>
-    <button class="secondary" onclick="rejectBooking('${b._id}')">Reject</button></div>`).join("");
-}
-async function confirmBooking(id){ await fetch(`/api/admin/confirm/${id}`,{method:"POST",headers:{Authorization:"Bearer "+token}}); loadAdmin(); loadScrims(); }
-async function rejectBooking(id){ await fetch(`/api/admin/reject/${id}`,{method:"POST",headers:{Authorization:"Bearer "+token}}); loadAdmin(); loadScrims(); }
-async function saveRoom(){
-  await fetch("/api/admin/scrim-room",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({time:document.getElementById("admTime").value,room:document.getElementById("admRoom").value,roomId:document.getElementById("admRoomId").value,password:document.getElementById("admRoomPass").value})});
-  alert("Room Publish ho gaya! Ab us Room ki Confirmed teams ko dikhega.");
-  loadScrims();
-}
-loadScrims();
-</script>
+      <section class="panel slot-panel">
+
+        <div class="panel-head">
+          <h2>▦ &nbsp;Slot List</h2>
+          <span id="slotCount">
+            60 players per room · 8 separate rooms
+          </span>
+        </div>
+
+        <div class="tabs" id="slotTabs"></div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Team</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="slotRows"></tbody>
+          </table>
+        </div>
+
+      </section>
+
+      <section class="panel registration-panel">
+
+        <h2>
+          <span class="check-icon">✓</span>
+          Registration Status
+        </h2>
+
+        <p id="registrationStatus">
+          Register your team to see status here.
+        </p>
+
+      </section>
+
+    </div>
+
+  </section>
+
+  <!-- REGISTRATION PAGE -->
+
+  <section id="view-team" class="view hidden">
+
+    <section class="panel form-panel">
+
+      <h2>Book Your Slot</h2>
+
+      <form id="registerForm">
+
+        <label>
+          Team Name
+          <input name="teamName" required maxlength="50"
+                 placeholder="Enter team name">
+        </label>
+
+        <label>
+          Select Scrim
+          <select name="scrimKey" id="registerScrim" required></select>
+        </label>
+
+        <label>
+          Payment Screenshot (JPG / PNG / WEBP, max 3 MB)
+          <input name="payment" type="file"
+                 accept="image/png,image/jpeg,image/webp">
+        </label>
+
+        <button class="primary">Book a Slot</button>
+
+      </form>
+
+      <p id="registerMessage" class="muted"></p>
+
+      <div id="accessCodeBox" class="access-code hidden"></div>
+
+    </section>
+
+  </section>
+
+  <!-- ALL SLOTS -->
+
+  <section id="view-slots" class="view hidden">
+
+    <section class="panel">
+      <h2>All Scrim Slots</h2>
+      <div id="allSlots"></div>
+    </section>
+
+  </section>
+
+  <!-- ROOM DETAILS -->
+
+  <section id="view-rooms" class="view hidden">
+
+    <section class="panel">
+      <h2>Room Details</h2>
+      <p class="muted">
+        Only your confirmed bookings are shown here.
+      </p>
+      <div id="allRooms"></div>
+    </section>
+
+  </section>
+
+  <!-- NOTICES -->
+
+  <section id="view-notices" class="view hidden">
+
+    <section class="panel">
+      <h2>Notices & Contact</h2>
+      <p id="noticePage"></p>
+      <p id="contactPage"></p>
+    </section>
+
+  </section>
+
+  <!-- ADMIN -->
+
+  <section id="view-admin" class="view hidden">
+
+    <section class="panel form-panel" id="adminLoginPanel">
+
+      <h2>Admin Login</h2>
+
+      <form id="loginForm">
+
+        <label>
+          Email
+          <input name="email" type="email" required>
+        </label>
+
+        <label>
+          Password
+          <input name="password" type="password" required>
+        </label>
+
+        <button class="primary">Login</button>
+
+      </form>
+
+    </section>
+
+    <div id="adminPanel" class="hidden">
+
+      <div class="panel-head">
+        <h2>Admin Control Panel</h2>
+        <button id="logoutBtn" class="secondary">Logout</button>
+      </div>
+
+      <div id="adminStats" class="stats"></div>
+
+      <section class="panel">
+        <h2>Manage Teams & Payments</h2>
+        <div id="adminTeams" class="table-wrap"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Manage Rooms & Slots</h2>
+        <div id="adminScrims"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Publish Room ID & Password</h2>
+        <div id="adminRooms"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Map Rotation & Notices</h2>
+
+        <form id="settingsForm">
+
+          <label>
+            Maps
+            <input name="maps">
+          </label>
+
+          <label>
+            Current map number
+            <input name="currentMapIndex" type="number" min="0">
+          </label>
+
+          <label>
+            Map duration
+            <input name="mapDurationMinutes" type="number" min="1">
+          </label>
+
+          <label>
+            Notice
+            <textarea name="notice" rows="3"></textarea>
+          </label>
+
+          <label>
+            WhatsApp number
+            <input name="whatsapp">
+          </label>
+
+          <button class="primary">Save Settings</button>
+
+        </form>
+
+      </section>
+
+    </div>
+
+  </section>
+
+  <footer>
+    <span></span>
+    BATTLE GRID ESPORTS · Official Scrim Booking Portal
+    <span></span>
+  </footer>
+
+</main>
+
+<script src="/app.js"></script>
+
 </body>
 </html>
