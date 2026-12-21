@@ -21,15 +21,23 @@ app.use(cors({
 }));
 
 app.use(express.json({ limit: "2mb" }));
-app.use(express.static(path.join(__dirname, "public")));
 
-app.use(
-  "/api/auth",
-  rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 30
-  })
-);
+app.use(express.static(path.join(__dirname, "public"), {
+  etag: true,
+  lastModified: true,
+  maxAge: process.env.NODE_ENV === "production" ? "1h" : 0
+}));
+
+app.use((req, res, next) => {
+  req.requestId = crypto.randomUUID();
+  res.setHeader("X-Request-Id", req.requestId);
+  next();
+});
+
+app.use("/api/auth", rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30
+}));
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -42,7 +50,8 @@ const upload = multer({
   }
 });
 
-// DATABASE MODELS
+// DATABASE MODELS - EXISTING STRUCTURE PRESERVED
+
 const scrimSchema = new mongoose.Schema({
   key: { type: String, unique: true },
   title: String,
@@ -69,6 +78,9 @@ const teamSchema = new mongoose.Schema({
     default: "Pending"
   }
 }, { timestamps: true });
+
+teamSchema.index({ scrimKey: 1, status: 1 });
+teamSchema.index({ createdAt: -1 });
 
 const roomSchema = new mongoose.Schema({
   scrimKey: { type: String, unique: true },
@@ -103,7 +115,8 @@ const Team = mongoose.model("Team", teamSchema);
 const Room = mongoose.model("Room", roomSchema);
 const Settings = mongoose.model("Settings", settingsSchema);
 
-// CREATE THE 8 SEPARATE ROOMS
+// DATABASE SEED
+
 async function seedData() {
   const times = [
     ["3pm", "3 PM"],
@@ -125,71 +138,84 @@ async function seedData() {
       legacy.totalSlots = 60;
       await legacy.save();
 
-      await Team.updateMany(
-        { scrimKey: legacyKey },
-        { $set: { scrimKey: room1Key } }
-      );
-
-      await Room.updateMany(
-        { scrimKey: legacyKey },
-        { $set: { scrimKey: room1Key } }
-      );
+      await Promise.all([
+        Team.updateMany(
+          { scrimKey: legacyKey },
+          { $set: { scrimKey: room1Key } }
+        ),
+        Room.updateMany(
+          { scrimKey: legacyKey },
+          { $set: { scrimKey: room1Key } }
+        )
+      ]);
     }
 
-    await Scrim.updateOne(
-      { key: room1Key },
-      {
-        $setOnInsert: {
-          key: room1Key,
-          title: `${timeLabel} · Room 1`,
-          entryFee: 500,
-          totalSlots: 60,
-          active: true
-        }
-      },
-      { upsert: true }
-    );
+    await Promise.all([
+      Scrim.updateOne(
+        { key: room1Key },
+        {
+          $setOnInsert: {
+            key: room1Key,
+            title: `${timeLabel} · Room 1`,
+            entryFee: 500,
+            totalSlots: 60,
+            active: true
+          }
+        },
+        { upsert: true }
+      ),
 
-    await Scrim.updateOne(
-      { key: room2Key },
-      {
-        $setOnInsert: {
-          key: room2Key,
-          title: `${timeLabel} · Room 2`,
-          entryFee: 500,
-          totalSlots: 60,
-          active: true
-        }
-      },
-      { upsert: true }
-    );
+      Scrim.updateOne(
+        { key: room2Key },
+        {
+          $setOnInsert: {
+            key: room2Key,
+            title: `${timeLabel} · Room 2`,
+            entryFee: 500,
+            totalSlots: 60,
+            active: true
+          }
+        },
+        { upsert: true }
+      ),
 
-    await Room.updateOne(
-      { scrimKey: room1Key },
-      { $setOnInsert: { scrimKey: room1Key } },
-      { upsert: true }
-    );
+      Room.updateOne(
+        { scrimKey: room1Key },
+        { $setOnInsert: { scrimKey: room1Key } },
+        { upsert: true }
+      ),
 
-    await Room.updateOne(
-      { scrimKey: room2Key },
-      { $setOnInsert: { scrimKey: room2Key } },
-      { upsert: true }
-    );
+      Room.updateOne(
+        { scrimKey: room2Key },
+        { $setOnInsert: { scrimKey: room2Key } },
+        { upsert: true }
+      )
+    ]);
   }
 
-  await Settings.updateOne({}, { $setOnInsert: {} }, { upsert: true });
+  await Settings.updateOne(
+    {},
+    { $setOnInsert: {} },
+    { upsert: true }
+  );
 
   if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
     const email = process.env.ADMIN_EMAIL.toLowerCase();
     const exists = await Admin.findOne({ email });
 
     if (!exists) {
-      const passwordHash = await bcrypt.hash(process.env.ADMIN_PASSWORD, 12);
+      const passwordHash = await bcrypt.hash(
+        process.env.ADMIN_PASSWORD, 12
+      );
+
       await Admin.create({ email, passwordHash });
       console.log("Initial admin account created.");
     }
   }
-}// DATABASE CONNECTION
+}
+
+// DATABASE CONNECTION
+
 let dbReadyPromise;
 let seedDone = false;
 
@@ -204,11 +230,20 @@ async function connectDatabase() {
 
   if (mongoose.connection.readyState !== 1) {
     if (!dbReadyPromise) {
-      dbReadyPromise = mongoose.connect(process.env.MONGODB_URI)
-        .catch(error => {
-          dbReadyPromise = null;
-          throw error;
-        });
+      dbReadyPromise = mongoose.connect(
+        process.env.MONGODB_URI,
+        {
+          maxPoolSize: 5,
+          minPoolSize: 0,
+          maxIdleTimeMS: 30000,
+          serverSelectionTimeoutMS: 8000,
+          socketTimeoutMS: 45000,
+          autoIndex: true
+        }
+      ).catch(error => {
+        dbReadyPromise = null;
+        throw error;
+      });
     }
 
     await dbReadyPromise;
@@ -231,21 +266,35 @@ async function connectDatabase() {
   }
 }
 
-app.use("/api", async (_req, res, next) => {
+// HEALTH CHECK
+
+app.get("/api/health", (_req, res) => {
+  res.json({
+    ok: true,
+    database: mongoose.connection.readyState === 1
+      ? "connected"
+      : "not-connected"
+  });
+});
+
+app.use("/api", async (_req, _res, next) => {
   try {
     await connectDatabase();
     next();
   } catch (error) {
-    console.error("Database connection error:", error);
-    res.status(503).json({ error: "Database temporarily unavailable." });
+    next(error);
   }
 });
+
+// ADMIN AUTHENTICATION
 
 function adminOnly(req, res, next) {
   const token = req.headers.authorization?.replace("Bearer ", "");
 
   if (!token) {
-    return res.status(401).json({ error: "Admin login required." });
+    return res.status(401).json({
+      error: "Admin login required."
+    });
   }
 
   try {
@@ -257,10 +306,6 @@ function adminOnly(req, res, next) {
     });
   }
 }
-
-app.get("/api/health", (_req, res) => {
-  res.json({ ok: true });
-});
 
 app.post("/api/auth/login", async (req, res, next) => {
   try {
@@ -291,15 +336,24 @@ app.post("/api/auth/login", async (req, res, next) => {
   }
 });
 
-// PUBLIC WEBSITE DATA
+// PUBLIC DATA
+
 app.get("/api/public", async (_req, res, next) => {
   try {
-    const [scrimsRaw, teams, settings] = await Promise.all([
-      Scrim.find().lean(),
-      Team.find({ status: "Confirmed" })
-        .select("-paymentImage -paymentMime")
+    const [scrims, relevantTeams, settings] = await Promise.all([
+      Scrim.find()
+        .select("key title entryFee totalSlots active")
         .lean(),
-      Settings.findOne().lean()
+
+      Team.find({
+        status: { $in: ["Confirmed", "Pending"] }
+      })
+        .select("teamName scrimKey status")
+        .lean(),
+
+      Settings.findOne()
+        .select("maps currentMapIndex mapChangedAt mapDurationMinutes notice whatsapp")
+        .lean()
     ]);
 
     const order = {
@@ -310,37 +364,52 @@ app.get("/api/public", async (_req, res, next) => {
       "12am": 4
     };
 
-    const scrims = scrimsRaw.sort((a, b) => {
+    scrims.sort((a, b) => {
       const aTime = a.key.split("-")[0];
       const bTime = b.key.split("-")[0];
 
-      if (order[aTime] !== order[bTime]) {
-        return (order[aTime] || 99) - (order[bTime] || 99);
-      }
-
-      return a.key.localeCompare(b.key);
+      return (order[aTime] || 99) - (order[bTime] || 99)
+        || a.key.localeCompare(b.key);
     });
 
-    const counts = {};
+    const counts = Object.create(null);
 
     for (const scrim of scrims) {
       counts[scrim.key] = {
-        confirmed: teams.filter(t => t.scrimKey === scrim.key).length,
-        pending: await Team.countDocuments({
-          scrimKey: scrim.key,
-          status: "Pending"
-        })
+        confirmed: 0,
+        pending: 0
       };
     }
 
+    const confirmedTeams = [];
+
+    for (const team of relevantTeams) {
+      const bucket = counts[team.scrimKey];
+
+      if (!bucket) continue;
+
+      if (team.status === "Confirmed") {
+        bucket.confirmed++;
+
+        confirmedTeams.push({
+          teamName: team.teamName,
+          scrimKey: team.scrimKey
+        });
+      } else if (team.status === "Pending") {
+        bucket.pending++;
+      }
+    }
+
+    res.set(
+      "Cache-Control",
+      "public, max-age=5, stale-while-revalidate=10"
+    );
+
     res.json({
       scrims,
-      teams: teams.map(t => ({
-        teamName: t.teamName,
-        scrimKey: t.scrimKey
-      })),
+      teams: confirmedTeams,
       counts,
-      settings
+      settings: settings || null
     });
   } catch (error) {
     next(error);
@@ -348,6 +417,7 @@ app.get("/api/public", async (_req, res, next) => {
 });
 
 // CREATE BOOKING
+
 app.post("/api/teams", upload.single("payment"), async (req, res, next) => {
   try {
     const { teamName, scrimKey } = req.body || {};
@@ -369,17 +439,12 @@ app.post("/api/teams", upload.single("payment"), async (req, res, next) => {
       });
     }
 
-    const confirmed = await Team.countDocuments({
+    const reserved = await Team.countDocuments({
       scrimKey,
-      status: "Confirmed"
+      status: { $in: ["Confirmed", "Pending"] }
     });
 
-    const pending = await Team.countDocuments({
-      scrimKey,
-      status: "Pending"
-    });
-
-    if (confirmed + pending >= scrim.totalSlots) {
+    if (reserved >= scrim.totalSlots) {
       return res.status(409).json({
         error: "All slots are currently reserved or full."
       });
@@ -406,17 +471,26 @@ app.post("/api/teams", upload.single("payment"), async (req, res, next) => {
   } catch (error) {
     next(error);
   }
-});// CUSTOMER BOOKINGS + MATCHING ROOM CREDENTIALS
+});
+
+// CUSTOMER ROOM DETAILS
+
 app.post("/api/my-rooms", async (req, res, next) => {
   try {
     const codes = Array.isArray(req.body?.accessCodes)
       ? req.body.accessCodes
-          .filter(c => typeof c === "string" && /^[a-f0-9]{36}$/.test(c))
+          .filter(c =>
+            typeof c === "string" &&
+            /^[a-f0-9]{36}$/.test(c)
+          )
           .slice(0, 50)
       : [];
 
     if (!codes.length) {
-      return res.json({ bookings: [], rooms: [] });
+      return res.json({
+        bookings: [],
+        rooms: []
+      });
     }
 
     const bookings = await Team.find({
@@ -428,15 +502,17 @@ app.post("/api/my-rooms", async (req, res, next) => {
     const confirmedKeys = [
       ...new Set(
         bookings
-          .filter(booking => booking.status === "Confirmed")
-          .map(booking => booking.scrimKey)
+          .filter(b => b.status === "Confirmed")
+          .map(b => b.scrimKey)
       )
     ];
 
     const roomDocs = confirmedKeys.length
       ? await Room.find({
           scrimKey: { $in: confirmedKeys }
-        }).lean()
+        })
+          .select("scrimKey roomId password")
+          .lean()
       : [];
 
     const roomMap = new Map(
@@ -466,57 +542,125 @@ app.post("/api/my-rooms", async (req, res, next) => {
       };
     });
 
-    const rooms = roomDocs
-      .filter(room => room.roomId && room.password)
-      .map(room => ({
-        scrimKey: room.scrimKey,
-        roomId: room.roomId,
-        password: room.password
-      }));
-
     res.json({
       bookings: customerBookings,
-      rooms
+      rooms: roomDocs
+        .filter(r => r.roomId && r.password)
+        .map(r => ({
+          scrimKey: r.scrimKey,
+          roomId: r.roomId,
+          password: r.password
+        }))
     });
   } catch (error) {
     next(error);
   }
 });
 
+// ADMIN SCREENSHOT
+
+app.get(
+  "/api/admin/teams/:id/payment",
+  adminOnly,
+  async (req, res, next) => {
+    try {
+      const team = await Team.findById(req.params.id)
+        .select("paymentImage paymentMime")
+        .lean();
+
+      if (!team || !team.paymentImage) {
+        return res.status(404).json({
+          error: "Payment screenshot not found."
+        });
+      }
+
+      const imageBuffer = Buffer.from(
+        team.paymentImage,
+        "base64"
+      );
+
+      const mime = [
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+      ].includes(team.paymentMime)
+        ? team.paymentMime
+        : "application/octet-stream";
+
+      res.set({
+        "Content-Type": mime,
+        "Content-Length": imageBuffer.length,
+        "Cache-Control": "private, max-age=60",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": "inline",
+        "Cross-Origin-Resource-Policy": "same-origin"
+      });
+
+      res.send(imageBuffer);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 // ADMIN OVERVIEW
+
 app.get("/api/admin/overview", adminOnly, async (_req, res, next) => {
   try {
     const [teams, scrims, rooms, settings] = await Promise.all([
-      Team.find().sort({ createdAt: -1 }),
-      Scrim.find(),
-      Room.find(),
+      Team.find()
+        .select("teamName scrimKey status createdAt paymentMime")
+        .sort({ createdAt: -1 })
+        .lean(),
+
+      Scrim.find()
+        .select("key title entryFee totalSlots active")
+        .lean(),
+
+      Room.find()
+        .select("scrimKey roomId password visibleFrom expiresAt")
+        .lean(),
+
       Settings.findOne()
+        .select("maps currentMapIndex mapChangedAt mapDurationMinutes notice whatsapp")
+        .lean()
     ]);
 
-    const payments = teams.reduce((sum, team) => {
-      const fee = scrims.find(s => s.key === team.scrimKey)?.entryFee || 0;
-      return sum + (team.status === "Confirmed" ? fee : 0);
-    }, 0);
+    const feeByKey = new Map(
+      scrims.map(s => [s.key, s.entryFee || 0])
+    );
 
-    res.json({
-      teams: teams.map(team => ({
-        id: team._id,
+    let confirmed = 0;
+    let pending = 0;
+    let payments = 0;
+
+    const adminTeams = teams.map(team => {
+      if (team.status === "Confirmed") {
+        confirmed++;
+        payments += feeByKey.get(team.scrimKey) || 0;
+      } else if (team.status === "Pending") {
+        pending++;
+      }
+
+      return {
+        id: String(team._id),
         teamName: team.teamName,
         scrimKey: team.scrimKey,
         status: team.status,
         createdAt: team.createdAt,
-        hasPayment: Boolean(team.paymentImage),
-        paymentUrl: team.paymentImage
-          ? `data:${team.paymentMime};base64,${team.paymentImage}`
-          : ""
-      })),
+        hasPayment: Boolean(team.paymentMime)
+      };
+    });
+
+    res.json({
+      teams: adminTeams,
       scrims,
       rooms,
-      settings,
+      settings: settings || null,
       stats: {
         total: teams.length,
-        confirmed: teams.filter(t => t.status === "Confirmed").length,
-        pending: teams.filter(t => t.status === "Pending").length,
+        confirmed,
+        pending,
         payments
       }
     });
@@ -524,49 +668,67 @@ app.get("/api/admin/overview", adminOnly, async (_req, res, next) => {
     next(error);
   }
 });
-// ADMIN: CONFIRM / REJECT BOOKING
+
+// APPROVE / REJECT BOOKING
+
 app.patch("/api/admin/teams/:id", adminOnly, async (req, res, next) => {
   try {
     const { status } = req.body || {};
 
     if (!["Pending", "Confirmed", "Rejected"].includes(status)) {
-      return res.status(400).json({ error: "Invalid status." });
+      return res.status(400).json({
+        error: "Invalid status."
+      });
     }
 
     const team = await Team.findById(req.params.id);
 
     if (!team) {
-      return res.status(404).json({ error: "Team not found." });
+      return res.status(404).json({
+        error: "Team not found."
+      });
     }
 
     if (status === "Rejected") {
       await Team.deleteOne({ _id: team._id });
-      return res.json({ message: "Booking rejected and removed." });
+
+      return res.json({
+        message: "Booking rejected and removed."
+      });
     }
 
     if (status === "Confirmed" && team.status !== "Confirmed") {
-      const scrim = await Scrim.findOne({ key: team.scrimKey });
+      const [scrim, count] = await Promise.all([
+        Scrim.findOne({ key: team.scrimKey })
+          .select("totalSlots")
+          .lean(),
 
-      const count = await Team.countDocuments({
-        scrimKey: team.scrimKey,
-        status: "Confirmed"
-      });
+        Team.countDocuments({
+          scrimKey: team.scrimKey,
+          status: "Confirmed"
+        })
+      ]);
 
       if (!scrim || count >= scrim.totalSlots) {
-        return res.status(409).json({ error: "No remaining slots." });
+        return res.status(409).json({
+          error: "No remaining slots."
+        });
       }
     }
 
     team.status = status;
     await team.save();
 
-    res.json({ message: `Team marked ${status}.` });
+    res.json({
+      message: `Team marked ${status}.`
+    });
   } catch (error) {
     next(error);
   }
 });
 
-// ADMIN: UPDATE SCRIM SETTINGS
+// UPDATE SCRIM
+
 app.patch("/api/admin/scrims/:key", adminOnly, async (req, res, next) => {
   try {
     const { entryFee, totalSlots, active } = req.body || {};
@@ -590,12 +752,14 @@ app.patch("/api/admin/scrims/:key", adminOnly, async (req, res, next) => {
 
     const scrim = await Scrim.findOneAndUpdate(
       { key: req.params.key },
-      update,
-      { new: true }
+      { $set: update },
+      { new: true, runValidators: true }
     );
 
     if (!scrim) {
-      return res.status(404).json({ error: "Scrim not found." });
+      return res.status(404).json({
+        error: "Scrim not found."
+      });
     }
 
     res.json(scrim);
@@ -604,20 +768,14 @@ app.patch("/api/admin/scrims/:key", adminOnly, async (req, res, next) => {
   }
 });
 
-// ADMIN: SAVE CREDENTIALS FOR ONE SPECIFIC ROOM
+// PUBLISH ROOM DETAILS
+
 app.patch("/api/admin/rooms/:key", adminOnly, async (req, res, next) => {
   try {
-    const { roomId, password } = req.body || {};
     const scrimKey = req.params.key;
 
-    const scrimExists = await Scrim.exists({ key: scrimKey });
-
-    if (!scrimExists) {
-      return res.status(404).json({ error: "Room/time slot not found." });
-    }
-
-    const cleanRoomId = String(roomId || "").trim();
-    const cleanPassword = String(password || "").trim();
+    const cleanRoomId = String(req.body?.roomId || "").trim();
+    const cleanPassword = String(req.body?.password || "").trim();
 
     const room = await Room.findOneAndUpdate(
       { scrimKey },
@@ -630,7 +788,11 @@ app.patch("/api/admin/rooms/:key", adminOnly, async (req, res, next) => {
         },
         $setOnInsert: { scrimKey }
       },
-      { new: true, upsert: true, runValidators: true }
+      {
+        new: true,
+        upsert: true,
+        runValidators: true
+      }
     );
 
     res.json({
@@ -642,7 +804,8 @@ app.patch("/api/admin/rooms/:key", adminOnly, async (req, res, next) => {
   }
 });
 
-// ADMIN: UPDATE GENERAL SETTINGS
+// UPDATE SETTINGS
+
 app.patch("/api/admin/settings", adminOnly, async (req, res, next) => {
   try {
     const {
@@ -664,7 +827,10 @@ app.patch("/api/admin/settings", adminOnly, async (req, res, next) => {
     }
 
     if (Number.isInteger(Number(currentMapIndex))) {
-      update.currentMapIndex = Math.max(0, Number(currentMapIndex));
+      update.currentMapIndex = Math.max(
+        0,
+        Number(currentMapIndex)
+      );
     }
 
     if (Number(mapDurationMinutes) > 0) {
@@ -683,7 +849,7 @@ app.patch("/api/admin/settings", adminOnly, async (req, res, next) => {
 
     const settings = await Settings.findOneAndUpdate(
       {},
-      update,
+      { $set: update },
       { new: true, upsert: true }
     );
 
@@ -693,36 +859,17 @@ app.patch("/api/admin/settings", adminOnly, async (req, res, next) => {
   }
 });
 
-// ERROR HANDLER
-app.use((err, _req, res, _next) => {
-  console.error(err);
+// CENTRAL ERROR HANDLER
 
+app.use((err, req, res, _next) => {
   if (res.headersSent) return;
 
-  res.status(400).json({
-    error: err.message || "Request failed."
-  });
-});
+  let status = Number(err.status || err.statusCode) || 500;
+  let message = "Internal server error.";
 
-// FRONTEND
-app.use((_req, res) => {
-  res.sendFile(path.join(__dirname, "public", "index.html"));
-});
-
-export default app;
-
-// LOCAL SERVER START
-if (!process.env.VERCEL) {
-  async function start() {
-    await connectDatabase();
-
-    app.listen(PORT, () => {
-      console.log(`Battle Grid server running at http://localhost:${PORT}`);
-    });
-  }
-
-  start().catch(error => {
-    console.error("Server startup failed:", error);
-    process.exit(1);
-  });
-}
+  if (err.name === "ValidationError") {
+    status = 400;
+    message = "Please check the submitted information.";
+  } else if (err.name === "CastError") {
+    status = 400;
+    message = "Invalid record identifier.";
